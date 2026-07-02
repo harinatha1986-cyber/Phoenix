@@ -45,7 +45,7 @@ public:
                                       const double risk_pct, const double atr_mult);
 
    // Calculate lot size
-   double               CalculateLotSize(const string symbol, const double stop_loss_points, const double atr_value);
+   double               CalculateLotSize(const string symbol, const double stop_loss_points, const double atr_value, const double risk_scale=1.0);
    
    // Normalize lot size according to broker specs
    double               NormalizeVolume(const string symbol, const double raw_lot);
@@ -82,7 +82,7 @@ void CMoneyManager::SetSizingMode(const ENUM_LOT_SIZING_MODE mode, const double 
 //+------------------------------------------------------------------+
 //| CalculateLotSize                                                 |
 //+------------------------------------------------------------------+
-double CMoneyManager::CalculateLotSize(const string symbol, const double stop_loss_points, const double atr_value)
+double CMoneyManager::CalculateLotSize(const string symbol, const double stop_loss_points, const double atr_value, const double risk_scale)
 {
    // 1. Fixed Lot Mode
    if(m_sizing_mode == LOT_MODE_FIXED)
@@ -91,7 +91,7 @@ double CMoneyManager::CalculateLotSize(const string symbol, const double stop_lo
    }
    
    double account_val = AccountInfoDouble(ACCOUNT_BALANCE);
-   double risk_amount = account_val * (m_risk_percent / 100.0);
+   double risk_amount = account_val * (m_risk_percent / 100.0) * risk_scale;
    
    double point = SymbolInfoDouble(symbol, SYMBOL_POINT);
    double tick_size = SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_SIZE);

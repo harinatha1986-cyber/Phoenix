@@ -38,6 +38,7 @@ private:
       bool              is_active;
       datetime          time;
       ENUM_BLOCK_TYPE   block_type;
+      double            volume;  // Cached tick volume of the block candle
    };
 
    string            m_symbol;
@@ -85,6 +86,11 @@ public:
    bool              IsPriceInOrderBlock(const double price, const bool bullish_ob, double &out_ob_top, double &out_ob_bottom);
    bool              IsPriceInBreakerBlock(const double price, const bool bullish_breaker, double &out_ob_top, double &out_ob_bottom);
    bool              IsPriceInMitigationBlock(const double price, const bool bullish_mitigation, double &out_ob_top, double &out_ob_bottom);
+   
+   // Volume confirmation helpers
+   double            GetBlockVolume(const int index) const { return (index >= 0 && index < m_ob_count) ? m_order_blocks[index].volume : 0.0; }
+   double            GetAverageTickVolume(const int start_shift, const int length);
+   int               GetBlockIndexAtPrice(const double price, const ENUM_BLOCK_TYPE type);
 };
 
 //+------------------------------------------------------------------+
@@ -282,6 +288,7 @@ void CSmartMoney::UpdateOrderBlocks()
          m_order_blocks[m_ob_count - 1].is_active = true;
          m_order_blocks[m_ob_count - 1].time = rates[2].time;
          m_order_blocks[m_ob_count - 1].block_type = BLOCK_OB;
+         m_order_blocks[m_ob_count - 1].volume = (double)rates[2].tick_volume;
       }
    }
    
@@ -307,6 +314,7 @@ void CSmartMoney::UpdateOrderBlocks()
          m_order_blocks[m_ob_count - 1].is_active = true;
          m_order_blocks[m_ob_count - 1].time = rates[2].time;
          m_order_blocks[m_ob_count - 1].block_type = BLOCK_OB;
+         m_order_blocks[m_ob_count - 1].volume = (double)rates[2].tick_volume;
       }
    }
    
@@ -493,4 +501,37 @@ bool CSmartMoney::IsPriceInMitigationBlock(const double price, const bool bullis
       }
    }
    return false;
+}
+
+//+------------------------------------------------------------------+
+//| GetAverageTickVolume                                             |
+//+------------------------------------------------------------------+
+double CSmartMoney::GetAverageTickVolume(const int start_shift, const int length)
+{
+   long vol[];
+   int copied = CopyTickVolume(m_symbol, m_tf, start_shift, length, vol);
+   if(copied <= 0) return 0.0;
+   
+   double sum = 0.0;
+   for(int i = 0; i < copied; i++)
+   {
+      sum += (double)vol[i];
+   }
+   return sum / copied;
+}
+
+//+------------------------------------------------------------------+
+//| GetBlockIndexAtPrice                                             |
+//+------------------------------------------------------------------+
+int CSmartMoney::GetBlockIndexAtPrice(const double price, const ENUM_BLOCK_TYPE type)
+{
+   for(int i = 0; i < m_ob_count; i++)
+   {
+      if(!m_order_blocks[i].is_active || m_order_blocks[i].block_type != type) continue;
+      if(price >= m_order_blocks[i].bottom && price <= m_order_blocks[i].top)
+      {
+         return i;
+      }
+   }
+   return -1;
 }

@@ -36,8 +36,29 @@ private:
    int            m_london_kill_end;
    int            m_ny_kill_start;
    int            m_ny_kill_end;
-
-   // Internal range checker that handles midnight crossings
+    
+   // GMT inputs storage
+   string         m_asia_start_gmt;
+   string         m_asia_end_gmt;
+   string         m_london_start_gmt;
+   string         m_london_end_gmt;
+   string         m_ny_start_gmt;
+   string         m_ny_end_gmt;
+   string         m_sydney_start_gmt;
+   string         m_sydney_end_gmt;
+    
+   // Killzone GMT strings
+   string         m_tokyo_kill_start_gmt;
+   string         m_tokyo_kill_end_gmt;
+   string         m_london_kill_start_gmt;
+   string         m_london_kill_end_gmt;
+   string         m_ny_kill_start_gmt;
+   string         m_ny_kill_end_gmt;
+    
+   int            m_gmt_offset_mins;
+    
+   void           UpdateGmtOffset();
+   int            ConvertGmtToBroker(const string gmt_time_str);
    bool           IsTimeInRange(const int time_mins, const int start_mins, const int end_mins);
 
 public:
@@ -69,38 +90,38 @@ public:
 };
 
 //+------------------------------------------------------------------+
-//| Constructor - Initializes default session times in Broker Time   |
+//| Constructor - Initializes default session times in GMT           |
 //+------------------------------------------------------------------+
-CSessionFilter::CSessionFilter()
+CSessionFilter::CSessionFilter() : m_gmt_offset_mins(120) // Default GMT+2
 {
-   // Default times assume GMT+2/3 Broker Server Time
-   // Asian: 00:00 - 08:00
-   m_asia_start = 0;
-   m_asia_end = 480;
+   // Default GMT times:
+   // Asian: 22:00 GMT - 06:00 GMT (Tokyo/Asia)
+   m_asia_start_gmt = "22:00";
+   m_asia_end_gmt   = "06:00";
    
-   // London: 09:00 - 18:00
-   m_london_start = 540;
-   m_london_end = 1080;
+   // London: 08:00 GMT - 16:30 GMT
+   m_london_start_gmt = "08:00";
+   m_london_end_gmt   = "16:30";
    
-   // New York: 15:00 - 24:00
-   m_ny_start = 900;
-   m_ny_end = 1439;
+   // New York: 13:30 GMT - 22:00 GMT
+   m_ny_start_gmt = "13:30";
+   m_ny_end_gmt   = "22:00";
    
-   // Sydney: 23:00 - 07:00
-   m_sydney_start = 1380;
-   m_sydney_end = 420;
+   // Sydney: 22:00 GMT - 06:00 GMT
+   m_sydney_start_gmt = "22:00";
+   m_sydney_end_gmt   = "06:00";
    
-   // Tokyo Open Kill Zone: 01:00 - 03:00
-   m_tokyo_kill_start = 60;
-   m_tokyo_kill_end = 180;
+   // Tokyo Open Kill Zone: 00:00 GMT - 02:00 GMT
+   m_tokyo_kill_start_gmt = "00:00";
+   m_tokyo_kill_end_gmt   = "02:00";
    
-   // London Open Kill Zone: 08:00 - 10:00
-   m_london_kill_start = 480;
-   m_london_kill_end = 600;
+   // London Open Kill Zone: 07:00 GMT - 09:00 GMT
+   m_london_kill_start_gmt = "07:00";
+   m_london_kill_end_gmt   = "09:00";
    
-   // NY Open Kill Zone: 14:00 - 16:00
-   m_ny_kill_start = 840;
-   m_ny_kill_end = 960;
+   // NY Open Kill Zone: 12:30 GMT - 14:30 GMT
+   m_ny_kill_start_gmt = "12:30";
+   m_ny_kill_end_gmt   = "14:30";
 }
 
 //+------------------------------------------------------------------+
@@ -111,43 +132,31 @@ void CSessionFilter::SetSessions(const string asia_start, const string asia_end,
                                  const string ny_start, const string ny_end,
                                  const string sydney_start, const string sydney_end)
 {
-   int a_start = CUtilities::StringToMinutes(asia_start);
-   int a_end = CUtilities::StringToMinutes(asia_end);
-   int l_start = CUtilities::StringToMinutes(london_start);
-   int l_end = CUtilities::StringToMinutes(london_end);
-   int n_start = CUtilities::StringToMinutes(ny_start);
-   int n_end = CUtilities::StringToMinutes(ny_end);
-   int s_start = CUtilities::StringToMinutes(sydney_start);
-   int s_end = CUtilities::StringToMinutes(sydney_end);
+   m_asia_start_gmt = asia_start;
+   m_asia_end_gmt = asia_end;
+   m_london_start_gmt = london_start;
+   m_london_end_gmt = london_end;
+   m_ny_start_gmt = ny_start;
+   m_ny_end_gmt = ny_end;
+   m_sydney_start_gmt = sydney_start;
+   m_sydney_end_gmt = sydney_end;
    
-   if(a_start != -1 && a_end != -1) { m_asia_start = a_start; m_asia_end = a_end; }
-   if(l_start != -1 && l_end != -1) { m_london_start = l_start; m_london_end = l_end; }
-   if(n_start != -1 && n_end != -1) { m_ny_start = n_start; m_ny_end = n_end; }
-   if(s_start != -1 && s_end != -1) { m_sydney_start = s_start; m_sydney_end = s_end; }
-   
-   Logger.Info(StringFormat("Sessions updated: Asia[%s-%s], London[%s-%s], NY[%s-%s], Sydney[%s-%s]", 
+   Logger.Info(StringFormat("Sessions configured (GMT): Asia[%s-%s], London[%s-%s], NY[%s-%s], Sydney[%s-%s]", 
       asia_start, asia_end, london_start, london_end, ny_start, ny_end, sydney_start, sydney_end));
 }
 
-//+------------------------------------------------------------------+
-//| SetKillZones                                                     |
-//+------------------------------------------------------------------+
 void CSessionFilter::SetKillZones(const string tokyo_start, const string tokyo_end,
                                   const string london_start, const string london_end,
                                   const string ny_start, const string ny_end)
 {
-   int t_start = CUtilities::StringToMinutes(tokyo_start);
-   int t_end = CUtilities::StringToMinutes(tokyo_end);
-   int l_start = CUtilities::StringToMinutes(london_start);
-   int l_end = CUtilities::StringToMinutes(london_end);
-   int n_start = CUtilities::StringToMinutes(ny_start);
-   int n_end = CUtilities::StringToMinutes(ny_end);
+   m_tokyo_kill_start_gmt = tokyo_start;
+   m_tokyo_kill_end_gmt = tokyo_end;
+   m_london_kill_start_gmt = london_start;
+   m_london_kill_end_gmt = london_end;
+   m_ny_kill_start_gmt = ny_start;
+   m_ny_kill_end_gmt = ny_end;
    
-   if(t_start != -1 && t_end != -1) { m_tokyo_kill_start = t_start; m_tokyo_kill_end = t_end; }
-   if(l_start != -1 && l_end != -1) { m_london_kill_start = l_start; m_london_kill_end = l_end; }
-   if(n_start != -1 && n_end != -1) { m_ny_kill_start = n_start; m_ny_kill_end = n_end; }
-   
-   Logger.Info(StringFormat("Kill Zones updated: Tokyo[%s-%s], London[%s-%s], NY[%s-%s]", 
+   Logger.Info(StringFormat("Kill Zones configured (GMT): Tokyo[%s-%s], London[%s-%s], NY[%s-%s]", 
       tokyo_start, tokyo_end, london_start, london_end, ny_start, ny_end));
 }
 
@@ -170,34 +179,33 @@ bool CSessionFilter::IsTimeInRange(const int time_mins, const int start_mins, co
 bool CSessionFilter::IsAsianSessionActive(const datetime time)
 {
    if(CUtilities::IsWeekend(time)) return false;
-   return IsTimeInRange(CUtilities::TimeToMinutes(time), m_asia_start, m_asia_end);
+   int start = ConvertGmtToBroker(m_asia_start_gmt);
+   int end = ConvertGmtToBroker(m_asia_end_gmt);
+   return IsTimeInRange(CUtilities::TimeToMinutes(time), start, end);
 }
 
-//+------------------------------------------------------------------+
-//| IsLondonSessionActive                                            |
-//+------------------------------------------------------------------+
 bool CSessionFilter::IsLondonSessionActive(const datetime time)
 {
    if(CUtilities::IsWeekend(time)) return false;
-   return IsTimeInRange(CUtilities::TimeToMinutes(time), m_london_start, m_london_end);
+   int start = ConvertGmtToBroker(m_london_start_gmt);
+   int end = ConvertGmtToBroker(m_london_end_gmt);
+   return IsTimeInRange(CUtilities::TimeToMinutes(time), start, end);
 }
 
-//+------------------------------------------------------------------+
-//| IsNewYorkSessionActive                                           |
-//+------------------------------------------------------------------+
 bool CSessionFilter::IsNewYorkSessionActive(const datetime time)
 {
    if(CUtilities::IsWeekend(time)) return false;
-   return IsTimeInRange(CUtilities::TimeToMinutes(time), m_ny_start, m_ny_end);
+   int start = ConvertGmtToBroker(m_ny_start_gmt);
+   int end = ConvertGmtToBroker(m_ny_end_gmt);
+   return IsTimeInRange(CUtilities::TimeToMinutes(time), start, end);
 }
 
-//+------------------------------------------------------------------+
-//| IsAnySessionActive                                               |
-//+------------------------------------------------------------------+
 bool CSessionFilter::IsSydneySessionActive(const datetime time)
 {
    if(CUtilities::IsWeekend(time)) return false;
-   return IsTimeInRange(CUtilities::TimeToMinutes(time), m_sydney_start, m_sydney_end);
+   int start = ConvertGmtToBroker(m_sydney_start_gmt);
+   int end = ConvertGmtToBroker(m_sydney_end_gmt);
+   return IsTimeInRange(CUtilities::TimeToMinutes(time), start, end);
 }
 
 //+------------------------------------------------------------------+
@@ -222,25 +230,25 @@ bool CSessionFilter::IsLondonNYOverlapActive(const datetime time)
 bool CSessionFilter::IsTokyoKillZone(const datetime time)
 {
    if(CUtilities::IsWeekend(time)) return false;
-   return IsTimeInRange(CUtilities::TimeToMinutes(time), m_tokyo_kill_start, m_tokyo_kill_end);
+   int start = ConvertGmtToBroker(m_tokyo_kill_start_gmt);
+   int end = ConvertGmtToBroker(m_tokyo_kill_end_gmt);
+   return IsTimeInRange(CUtilities::TimeToMinutes(time), start, end);
 }
 
-//+------------------------------------------------------------------+
-//| IsLondonKillZone                                                 |
-//+------------------------------------------------------------------+
 bool CSessionFilter::IsLondonKillZone(const datetime time)
 {
    if(CUtilities::IsWeekend(time)) return false;
-   return IsTimeInRange(CUtilities::TimeToMinutes(time), m_london_kill_start, m_london_kill_end);
+   int start = ConvertGmtToBroker(m_london_kill_start_gmt);
+   int end = ConvertGmtToBroker(m_london_kill_end_gmt);
+   return IsTimeInRange(CUtilities::TimeToMinutes(time), start, end);
 }
 
-//+------------------------------------------------------------------+
-//| IsNewYorkKillZone                                                |
-//+------------------------------------------------------------------+
 bool CSessionFilter::IsNewYorkKillZone(const datetime time)
 {
    if(CUtilities::IsWeekend(time)) return false;
-   return IsTimeInRange(CUtilities::TimeToMinutes(time), m_ny_kill_start, m_ny_kill_end);
+   int start = ConvertGmtToBroker(m_ny_kill_start_gmt);
+   int end = ConvertGmtToBroker(m_ny_kill_end_gmt);
+   return IsTimeInRange(CUtilities::TimeToMinutes(time), start, end);
 }
 
 //+------------------------------------------------------------------+
@@ -249,4 +257,38 @@ bool CSessionFilter::IsNewYorkKillZone(const datetime time)
 bool CSessionFilter::IsAnyKillZoneActive(const datetime time)
 {
    return (IsTokyoKillZone(time) || IsLondonKillZone(time) || IsNewYorkKillZone(time));
+}
+
+//+------------------------------------------------------------------+
+//| UpdateGmtOffset                                                  |
+//+------------------------------------------------------------------+
+void CSessionFilter::UpdateGmtOffset()
+{
+   datetime now_broker = TimeCurrent();
+   datetime now_gmt = TimeGMT();
+   int diff_secs = (int)(now_broker - now_gmt);
+   
+   m_gmt_offset_mins = (int)MathRound((double)diff_secs / 60.0);
+   
+   static int last_offset = -999;
+   if(m_gmt_offset_mins != last_offset)
+   {
+      Logger.Info(StringFormat("Broker GMT Offset updated dynamically: %+d minutes (%+.1f hours)", 
+         m_gmt_offset_mins, (double)m_gmt_offset_mins / 60.0));
+      last_offset = m_gmt_offset_mins;
+   }
+}
+
+//+------------------------------------------------------------------+
+//| ConvertGmtToBroker                                               |
+//+------------------------------------------------------------------+
+int CSessionFilter::ConvertGmtToBroker(const string gmt_time_str)
+{
+   int gmt_mins = CUtilities::StringToMinutes(gmt_time_str);
+   if(gmt_mins == -1) return -1;
+   
+   UpdateGmtOffset();
+   int broker_mins = (gmt_mins + m_gmt_offset_mins) % 1440;
+   if(broker_mins < 0) broker_mins += 1440;
+   return broker_mins;
 }

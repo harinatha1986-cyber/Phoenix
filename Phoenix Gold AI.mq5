@@ -47,15 +47,15 @@ input ulong                InpMagicNumber     = 991199;               // Magic N
 input int                  InpSlippage        = 30;                   // Slippage (Points)
 input double               InpMaxSpread       = 25.0;                 // Max Spread (Points)
 
-input group "--- SESSION FILTER ---"
-input string               InpAsiaStart       = "00:00";              // Asian Session Start
-input string               InpAsiaEnd         = "08:00";              // Asian Session End
-input string               InpLondonStart     = "09:00";              // London Session Start
-input string               InpLondonEnd       = "18:00";              // London Session End
-input string               InpNYStart         = "15:00";              // New York Session Start
-input string               InpNYEnd           = "23:59";              // New York Session End
-input string               InpSydneyStart     = "23:00";              // Sydney Session Start
-input string               InpSydneyEnd       = "07:00";              // Sydney Session End
+input group "--- SESSION FILTER (GMT) ---"
+input string               InpAsiaStart       = "22:00";              // Asian Session Start (GMT)
+input string               InpAsiaEnd         = "06:00";              // Asian Session End (GMT)
+input string               InpLondonStart     = "08:00";              // London Session Start (GMT)
+input string               InpLondonEnd       = "16:30";              // London Session End (GMT)
+input string               InpNYStart         = "13:30";              // New York Session Start (GMT)
+input string               InpNYEnd           = "22:00";              // New York Session End (GMT)
+input string               InpSydneyStart     = "22:00";              // Sydney Session Start (GMT)
+input string               InpSydneyEnd       = "06:00";              // Sydney Session End (GMT)
 
 input group "--- NEWS FILTER ---"
 input bool                 InpUseNewsFilter   = true;                 // Enable News Filter
@@ -70,7 +70,15 @@ input double               InpMinRsiBuy       = 55.0;                 // Min RSI
 input double               InpMaxRsiSell      = 45.0;                 // Max RSI for SELL
 input double               InpMinAtrFilter    = 10.0;                 // Min ATR points (Filter Flat Market)
 input bool                 InpUseH1Confirm    = true;                 // Confirm Trend on H1
+input bool                 InpUseH4Confirm    = true;                 // Confirm Trend on H4 (200 EMA)
 input bool                 InpUseSmcZones     = true;                 // Buy in Discount / Sell in Premium
+
+input group "--- ADVANCED INSTITUTIONAL UPGRADES (PHASE 3) ---"
+input bool                 InpUseStealthMode  = true;                 // Enable Stealth Mode (Virtual SL/TP)
+input bool                 InpUseDxyFilter    = true;                 // Enable DXY Index Correlation Filter
+input string               InpDxySymbol       = "USDX";               // DXY/USDX Symbol Name
+input bool                 InpUseVolumeFilter = true;                 // Enable SMC Block Volume Filter
+input double               InpMinVolumeMult   = 1.5;                  // Min Volume Multiplier (vs 20 SMA)
 
 input group "--- BREAK EVEN SETTINGS ---"
 input bool                 InpUseBreakEven    = true;                 // Enable Break Even
@@ -82,11 +90,21 @@ input bool                 InpUseTrailing     = true;                 // Enable 
 input double               InpTrailStart      = 200.0;                // Activation (Points)
 input double               InpTrailDistance   = 150.0;                // Distance (Points)
 input double               InpTrailStep       = 20.0;                 // Step (Points)
+input bool                 InpUseAtrTrailing  = true;                 // Use Volatility (ATR) Trailing
+input double               InpAtrTrailStart   = 2.5;                  // ATR Trailing Start Mult
+input double               InpAtrTrailDist    = 2.0;                  // ATR Trailing Dist Mult
+input double               InpAtrTrailStep    = 0.3;                  // ATR Trailing Step Mult
 
-input group "--- PARTIAL CLOSE SETTINGS ---"
-input bool                 InpUsePartialClose = true;                 // Enable Partial Close
-input double               InpPartialPct      = 0.50;                 // Close Volume %
-input double               InpPartialTargetRR = 1.0;                  // Target Risk Reward Ratio
+input group "--- ROADMAP 3-STAGE PARTIAL CLOSE ---"
+input bool                 InpUsePartialClose = true;                 // Enable 3-Stage Partials
+input double               InpPartialPct1     = 0.30;                 // TP1 Close Volume %
+input double               InpTargetRR1       = 1.0;                  // TP1 Target RR
+input double               InpPartialPct2     = 0.30;                 // TP2 Close Volume %
+input double               InpTargetRR2       = 2.0;                  // TP2 Target RR
+input double               InpTargetRR3       = 3.0;                  // TP3 Target RR
+
+input group "--- ASIA SESSION RISK SCALING ---"
+input double               InpAsiaRiskScale   = 0.5;                  // Risk Scale Factor (Asian Session)
 
 input group "--- TIME EXIT SETTINGS ---"
 input bool                 InpUseFridayExit   = true;                 // Enable Friday Close
@@ -110,6 +128,7 @@ CReports           Reports;
 
 // Caches for execution control
 datetime           m_last_bar_time = 0;
+double             m_latest_atr = 0.0;
 
 // Helper to check for new bar opening
 bool               IsNewBar();
@@ -149,7 +168,7 @@ int OnInit()
    
    Money.SetSizingMode(InpLotMode, InpFixedLotSize, InpRiskPercent, InpAtrMultiplier);
    
-   if(!Indicators.Init(_Symbol, PERIOD_M15, PERIOD_H1))
+   if(!Indicators.Init(_Symbol, PERIOD_M15, PERIOD_H1, PERIOD_H4))
    {
       Logger.Error("Indicator handle creation failed. Initialization aborted.");
       return(INIT_FAILED);
@@ -158,13 +177,15 @@ int OnInit()
    SMC.Init(_Symbol, PERIOD_M15);
    
    Signal.Init(&Indicators, &SMC);
-   Signal.Configure(InpSignalMode, InpMinRsiBuy, InpMaxRsiSell, InpMinAtrFilter, InpUseH1Confirm, InpUseSmcZones);
+   Signal.Configure(InpSignalMode, InpMinRsiBuy, InpMaxRsiSell, InpMinAtrFilter, InpUseH1Confirm, InpUseH4Confirm, InpUseSmcZones, InpUseDxyFilter, InpDxySymbol, InpUseVolumeFilter, InpMinVolumeMult);
    
    Trade.Init(InpMagicNumber, InpSlippage, InpMaxSpread);
    Trade.ConfigureBreakEven(InpUseBreakEven, InpBeActivation, InpBeOffset);
    Trade.ConfigureTrailingStop(InpUseTrailing, InpTrailStart, InpTrailDistance, InpTrailStep);
-   Trade.ConfigurePartialClose(InpUsePartialClose, InpPartialPct, InpPartialTargetRR);
+   Trade.ConfigureAtrTrailing(InpUseAtrTrailing, InpAtrTrailStart, InpAtrTrailDist, InpAtrTrailStep);
+   Trade.ConfigurePartialClose3(InpUsePartialClose, InpPartialPct1, InpTargetRR1, InpPartialPct2, InpTargetRR2, InpTargetRR3);
    Trade.ConfigureTimeExit(InpUseFridayExit, InpFridayExitTime, InpUseDurationExit, InpMaxHoldingMins);
+   Trade.ConfigureStealthMode(InpUseStealthMode);
    
    Reports.Init(_Symbol, InpMagicNumber);
    
@@ -198,7 +219,7 @@ void OnDeinit(const int reason)
 void OnTick()
 {
    // 1. Position-level active trade tracking (run on every tick for real-time SL modification)
-   Trade.ManageActiveTrades(_Symbol);
+   Trade.ManageActiveTrades(_Symbol, m_latest_atr);
    
    // 2. Bar-level signal generation (avoid intensive calculations inside every tick)
    if(IsNewBar())
@@ -211,6 +232,9 @@ void OnTick()
          m_last_bar_time = 0;
          return;
       }
+      
+      // Update ATR cache
+      m_latest_atr = Indicators.GetATR_Pri(0);
       
       // Update market structure definitions
       SMC.ScanSMC();
@@ -240,7 +264,14 @@ void OnTick()
                double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
                double sl_dist_pts = MathAbs(close_val - sl) / point;
                
-               double lot = Money.CalculateLotSize(_Symbol, sl_dist_pts, atr_val);
+               // Apply Asian session risk scaling
+               double risk_scale = 1.0;
+               if(Sessions.IsAsianSessionActive(now))
+               {
+                  risk_scale = InpAsiaRiskScale;
+               }
+               
+               double lot = Money.CalculateLotSize(_Symbol, sl_dist_pts, atr_val, risk_scale);
                
                if(lot > 0.0)
                {

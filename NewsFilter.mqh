@@ -129,7 +129,7 @@ void CNewsFilter::FetchCalendarNews()
       
       // Filter for importance
       bool passes_importance = (event.importance == CALENDAR_IMPORTANCE_HIGH);
-      if(m_filter_medium_impact && event.importance == CALENDAR_IMPORTANCE_MEDIUM)
+      if(m_filter_medium_impact && event.importance == CALENDAR_IMPORTANCE_MODERATE)
       {
          passes_importance = true;
       }
